@@ -73,11 +73,6 @@
   .done { text-align:center; font-size:18px; line-height:1.6; }
 
   /* 알림 설정 */
-  #bell { position:fixed; right:14px; bottom:calc(16px + env(safe-area-inset-bottom)); z-index:7; width:52px; height:52px;
-    border-radius:50%; border:0; background:var(--brown); color:#fff; font-size:24px; box-shadow:0 4px 14px rgba(0,0,0,.25); cursor:pointer; }
-  #bell .dot { position:absolute; top:6px; right:7px; width:11px; height:11px; border-radius:50%; background:#e0452b; border:2px solid #fff; }
-  #tip { position:fixed; right:76px; bottom:calc(22px + env(safe-area-inset-bottom)); z-index:7; background:#2b2418; color:#fff;
-    font-size:15px; padding:10px 14px; border-radius:12px; max-width:230px; line-height:1.45; }
   #sheetBg { position:fixed; inset:0; z-index:8; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; }
   #sheet { background:var(--cream); width:100%; max-width:520px; border-radius:20px 20px 0 0; padding:22px 20px calc(24px + env(safe-area-inset-bottom)); }
   #sheet h2 { margin:0 0 4px; font-size:21px; color:var(--dark); }
@@ -179,8 +174,6 @@
 <div id="app" hidden>
   <iframe id="frame" title="오늘의 통독" allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen></iframe>
 </div>
-<button id="bell" hidden aria-label="알림 설정">🔔<span class="dot" id="bellDot" hidden></span></button>
-<div id="tip" hidden>🔔 이 버튼을 눌러 매일 통독 알림을 받아 보세요</div>
 <div id="sheetBg" hidden>
   <div id="sheet" role="dialog" aria-label="알림 설정">
     <h2>🔔 통독 알림 설정</h2>
@@ -241,7 +234,7 @@
   }
 
   // ── 앱 화면 ──
-  var frame = $('frame'), loadedDay = '', current = null, hiddenAt = 0;
+  var frame = $('frame'), loadedDay = '', current = null, hiddenAt = 0, innerWin = null;
   function kstDay() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
   function srcFor(p) { var q = new URLSearchParams(p); q.set('app', '1'); return EXEC + '?' + q.toString(); }
   function showLoading() { var l = $('loading'); l.hidden = false; l.style.opacity = '1'; }
@@ -276,7 +269,8 @@
 
   window.addEventListener('message', function (ev) {
     var d = ev.data || {};
-    if (d.tongdokReady) { hideLoading(); return; }
+    if (d.tongdokReady) { hideLoading(); innerWin = ev.source; postPush(); return; }
+    if (d.tongdokOpenPush) { openSheet(); return; }
     if (typeof d.tongdokNav !== 'string') return;
     var u; try { u = new URL(d.tongdokNav); } catch (e) { return; }
     var p = new URLSearchParams();
@@ -382,16 +376,16 @@
       }).catch(function () { var w = osWait; osWait = []; w.forEach(function (f) { f(null); }); });
     });
   }
+  // 통독 화면(웹앱)에 알림 상태를 알려 줌 → 이름 줄 '🔔 알림'과 안내 카드
+  //   on: 켜짐 / off: 꺼짐(안내 카드 보임) / guide: 지금 휴대폰에서는 켤 수 없음(링크만, 누르면 안내)
+  function pushState() {
+    if (load(PKEY) === 'on') return 'on';
+    if (!pushSupported() || (isIOS && !standalone) || (!standalone && !isAndroid)) return 'guide';
+    return 'off';
+  }
+  function postPush() { if (innerWin) { try { innerWin.postMessage({ tongdokPush: pushState() }, '*'); } catch (e) {} } }
   function pushInit() {
-    if (!standalone && !isAndroid) return;               // 아이폰은 홈 화면 앱에서만 알림 가능
-    $('bell').hidden = false;
     var on = load(PKEY) === 'on';
-    $('bellDot').hidden = on;
-    if (!on && !load('tongdok_push_tip')) {               // 처음 한 번만 안내 말풍선
-      setTimeout(function () { $('tip').hidden = false; }, 2500);
-      setTimeout(function () { $('tip').hidden = true; }, 11000);
-      store('tongdok_push_tip', '1');
-    }
     // 알림을 켠 휴대폰은 사흘에 한 번 OneSignal 연결 상태를 확인(구독 유지)
     if (on && Date.now() - Number(load(LKEY) || 0) > 3 * 86400e3) setTimeout(function () { loadOS(function () {}); }, 4000);
   }
@@ -407,10 +401,10 @@
       b.onclick = function () { setHour(x); };
       box.appendChild(b);
     });
-    $('bellDot').hidden = on;
+    postPush();
   }
   function openSheet() {
-    $('tip').hidden = true; $('sheetBg').hidden = false; renderSheet();
+    $('sheetBg').hidden = false; renderSheet();
     if (!pushSupported()) {
       msg(isIOS ? '아이폰은 iOS 16.4 이상에서, 홈 화면의 매일통독 아이콘으로 연 앱에서만 알림을 받을 수 있어요.'
                 : '이 휴대폰(인터넷 앱)에서는 알림을 지원하지 않아요. 크롬이나 삼성 인터넷으로 설치해 주세요.', true);
@@ -452,8 +446,6 @@
       }).catch(function () { msg('잠시 후 다시 눌러 주세요.', true); });
     });
   }
-  $('bell').onclick = openSheet;
-  $('tip').onclick = openSheet;
   $('sheetClose').onclick = function () { $('sheetBg').hidden = true; };
   $('sheetBg').onclick = function (e) { if (e.target === $('sheetBg')) $('sheetBg').hidden = true; };
   $('pushSw').onclick = function () { setPush(load(PKEY) !== 'on'); };
