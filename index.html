@@ -22,6 +22,7 @@
   window.ONESIGNAL_APP_ID = 'c86ebd10-0643-4eac-8867-cf5c3ae5ceee';
 </script>
 <style>
+  html, body { word-break: keep-all; overflow-wrap: anywhere; }   /* 한글이 단어 중간에서 줄바꿈되지 않게 */
   :root { --brown:#8a6d3b; --dark:#5c4520; --cream:#f6f1e7; --line:#e3d7c1; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--cream); color:#2b2418;
@@ -181,14 +182,14 @@
     <p class="sub">정한 시간에 그날 통독 범위를 알려 드려요.<br>이름이나 전화번호는 알림 서비스에 보내지 않아요.</p>
     <div class="row"><span>매일 통독 알림</span><button class="sw" id="pushSw" aria-label="알림 켜기/끄기"></button></div>
     <div id="hourBox">
-      <div style="font-size:16px;color:var(--dark);font-weight:700;margin:4px 0 2px">받을 시간</div>
+      <div style="font-size:16px;color:var(--dark);font-weight:700;margin:4px 0 2px">받을 시간 <span style="font-weight:400;color:#7a6c55;font-size:15px">(10분 단위)</span></div>
       <div class="tbox">
         <select id="pushAp" aria-label="오전 오후"><option value="0">오전</option><option value="1">오후</option></select>
         <select id="pushH" aria-label="시"></select>
         <select id="pushM" aria-label="분"></select>
       </div>
       <button class="btn" id="pushTimeSave" style="margin-top:8px">이 시간으로 저장</button>
-      <p class="thint">오전·오후, 시, 분을 고른 뒤 ‘이 시간으로 저장’을 누르세요. (10분 단위)</p>
+      <p class="thint">고른 뒤 ‘이 시간으로 저장’을 눌러 주세요.</p>
     </div>
     <p id="pushMsg"></p>
     <button class="btn ghost" id="sheetClose" style="margin-top:14px">닫기</button>
@@ -447,7 +448,7 @@
     }
     if (isIOS && !standalone) { msg('홈 화면의 매일통독 아이콘으로 앱을 열어야 알림을 켤 수 있어요.', true); return; }
     if (Notification.permission === 'denied') msg('휴대폰 설정에서 알림이 꺼져 있어요. 설정 → 알림 → 매일통독(또는 크롬)에서 허용해 주세요.', true);
-    else msg(load(PKEY) === 'on' ? '매일 ' + timeLabel(myMin()) + '에 알림이 와요.' : '');
+    else msg('');   // 평소엔 비워 두고, 저장했을 때·문제가 있을 때만 안내
   }
   function setPush(turnOn) {
     if (!pushSupported() || (isIOS && !standalone)) return openSheet();
