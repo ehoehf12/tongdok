@@ -82,9 +82,10 @@
   .sw { position:relative; width:56px; height:32px; border-radius:16px; background:#cfc6b6; border:0; cursor:pointer; transition:background .2s; flex:0 0 auto; }
   .sw::after { content:''; position:absolute; left:4px; top:4px; width:24px; height:24px; border-radius:50%; background:#fff; transition:left .2s; }
   .sw.on { background:var(--brown); } .sw.on::after { left:28px; }
-  .hours { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 4px; }
-  .hours button { border:1.5px solid var(--line); background:#fff; color:var(--dark); border-radius:20px; padding:9px 13px; font-size:16px; font-family:inherit; cursor:pointer; }
-  .hours button.sel { background:var(--brown); border-color:var(--brown); color:#fff; font-weight:700; }
+  .tbox { display:flex; align-items:center; gap:10px; margin:8px 0 4px; }
+  .tbox select { flex:1; min-width:0; font-size:19px; font-family:inherit; color:var(--dark); background:#fff; border:1.5px solid var(--line); border-radius:12px; padding:11px 8px; -webkit-appearance:none; appearance:none; text-align:center; text-align-last:center; }
+  #pushTimeSave:disabled { opacity:.5; }
+  .thint { font-size:14px; color:#7a6c55; margin:2px 0 0; }
   #pushMsg { font-size:15px; color:#7a6c55; line-height:1.55; margin:10px 0 0; min-height:1em; }
   #pushMsg.warn { color:#b0472f; }
 </style>
@@ -177,11 +178,17 @@
 <div id="sheetBg" hidden>
   <div id="sheet" role="dialog" aria-label="알림 설정">
     <h2>🔔 통독 알림 설정</h2>
-    <p class="sub">고른 시간에 그날 통독 범위를 알려 드려요.<br>이름이나 전화번호는 알림 서비스에 보내지 않아요.</p>
+    <p class="sub">정한 시간에 그날 통독 범위를 알려 드려요.<br>이름이나 전화번호는 알림 서비스에 보내지 않아요.</p>
     <div class="row"><span>매일 통독 알림</span><button class="sw" id="pushSw" aria-label="알림 켜기/끄기"></button></div>
     <div id="hourBox">
       <div style="font-size:16px;color:var(--dark);font-weight:700;margin:4px 0 2px">받을 시간</div>
-      <div class="hours" id="hours"></div>
+      <div class="tbox">
+        <select id="pushAp" aria-label="오전 오후"><option value="0">오전</option><option value="1">오후</option></select>
+        <select id="pushH" aria-label="시"></select>
+        <select id="pushM" aria-label="분"></select>
+      </div>
+      <button class="btn" id="pushTimeSave" style="margin-top:8px">이 시간으로 저장</button>
+      <p class="thint">오전·오후, 시, 분을 고른 뒤 ‘이 시간으로 저장’을 누르세요. (10분 단위)</p>
     </div>
     <p id="pushMsg"></p>
     <button class="btn ghost" id="sheetClose" style="margin-top:14px">닫기</button>
@@ -355,11 +362,42 @@
 
   // ── 알림 설정 (OneSignal) ──
   // 개인정보: OneSignal 프로그램은 설치된 앱에서 ① 알림 설정을 열 때 ② 알림을 켠 휴대폰이 사흘에 한 번 연결을 확인할 때만 불러와요.
-  var PKEY = 'tongdok_push', HKEY = 'tongdok_push_hour', LKEY = 'tongdok_push_seen', OS = null, osWait = [];
-  var HOURS = [5, 6, 7, 8, 9, 10, 12, 13, 18, 19, 20, 21, 22];
-  function hourLabel(h) { return h < 6 ? '새벽 ' + h + '시' : h < 12 ? '오전 ' + h + '시' : h === 12 ? '낮 12시' : h < 18 ? '오후 ' + (h - 12) + '시' : h < 20 ? '저녁 ' + (h - 12) + '시' : '밤 ' + (h - 12) + '시'; }
+  var PKEY = 'tongdok_push', HKEY = 'tongdok_push_hour', MKEY = 'tongdok_push_min', TKEY = 'tongdok_push_mtag', LKEY = 'tongdok_push_seen', OS = null, osWait = [];
+  var STEP = 10, DEF_MIN = 7 * 60;   // 10분 단위, 기본 오전 7시 (웹앱 코드와 같아야 함)
+  // m = 자정부터 몇 분 (6시 40분 → 400)
+  function timeLabel(m) {
+    var h = Math.floor(m / 60), mm = m % 60;
+    var t = h === 0 ? '밤 12시' : h < 6 ? '새벽 ' + h + '시' : h < 12 ? '오전 ' + h + '시' : h === 12 ? '낮 12시' : h < 18 ? '오후 ' + (h - 12) + '시' : h < 21 ? '저녁 ' + (h - 12) + '시' : '밤 ' + (h - 12) + '시';
+    return t + (mm ? ' ' + mm + '분' : '');
+  }
+  // 오전/오후 · 시(1~12) · 분(00~50) 고르는 칸
+  (function () {
+    var h = $('pushH'), mm = $('pushM'), i;
+    for (i = 1; i <= 12; i++) { var o = document.createElement('option'); o.value = String(i % 12); o.textContent = i + '시'; h.appendChild(o); }
+    for (i = 0; i < 60; i += STEP) { var q = document.createElement('option'); q.value = String(i); q.textContent = ('0' + i).slice(-2) + '분'; mm.appendChild(q); }
+  })();
+  function toSelects(m) {
+    var h = Math.floor(m / 60);
+    $('pushAp').value = h >= 12 ? '1' : '0';
+    $('pushH').value = String(h % 12);
+    $('pushM').value = String(Math.floor((m % 60) / STEP) * STEP);
+  }
+  function fromSelects() {
+    var m = (Number($('pushAp').value) * 12 + Number($('pushH').value)) * 60 + Number($('pushM').value);
+    return m >= 0 && m < 1440 ? m : null;
+  }
+  function myMin() {
+    var m = parseInt(load(MKEY), 10);
+    if (m >= 0 && m < 1440) return Math.round(m / STEP) * STEP % 1440;
+    var h = parseInt(load(HKEY), 10);   // 예전 방식(정각 선택)
+    return h >= 0 && h < 24 ? h * 60 : DEF_MIN;
+  }
+  function saveTags(O, m) {   // OneSignal에는 '몇 분'만 저장 (예전 'hour' 태그는 지움)
+    return Promise.resolve(O.User.addTag('m', String(m))).then(function () {
+      try { return O.User.removeTag('hour'); } catch (e) {}
+    }).then(function () { store(TKEY, String(m)); });
+  }
   function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
-  function myHour() { var h = parseInt(load(HKEY), 10); return HOURS.indexOf(h) >= 0 ? h : 7; }
   function loadOS(cb) {
     if (OS) return cb(OS);
     osWait.push(cb);
@@ -383,24 +421,21 @@
     if (!pushSupported() || (isIOS && !standalone) || (!standalone && !isAndroid)) return 'guide';
     return 'off';
   }
-  function postPush() { if (innerWin) { try { innerWin.postMessage({ tongdokPush: pushState() }, '*'); } catch (e) {} } }
+  function postPush() { if (innerWin) { try { innerWin.postMessage({ tongdokPush: pushState(), m: myMin() }, '*'); } catch (e) {} } }
   function pushInit() {
     var on = load(PKEY) === 'on';
     // 알림을 켠 휴대폰은 사흘에 한 번 OneSignal 연결 상태를 확인(구독 유지)
-    if (on && Date.now() - Number(load(LKEY) || 0) > 3 * 86400e3) setTimeout(function () { loadOS(function () {}); }, 4000);
+    var needTag = on && load(TKEY) !== String(myMin());   // 예전 방식으로 켠 휴대폰은 새 방식 태그로 한 번 바꿔 줌
+    if (on && (needTag || Date.now() - Number(load(LKEY) || 0) > 3 * 86400e3)) setTimeout(function () {
+      loadOS(function (O) { if (O && needTag) saveTags(O, myMin()).catch(function () {}); });
+    }, 4000);
   }
   function msg(t, warn) { var m = $('pushMsg'); m.textContent = t || ''; m.className = warn ? 'warn' : ''; }
   function renderSheet() {
-    var on = load(PKEY) === 'on', h = myHour();
+    var on = load(PKEY) === 'on';
     $('pushSw').className = 'sw' + (on ? ' on' : '');
     $('hourBox').style.opacity = on ? '1' : '.45';
-    var box = $('hours'); box.innerHTML = '';
-    HOURS.forEach(function (x) {
-      var b = document.createElement('button'); b.textContent = hourLabel(x);
-      if (x === h) b.className = 'sel';
-      b.onclick = function () { setHour(x); };
-      box.appendChild(b);
-    });
+    toSelects(myMin());
     postPush();
   }
   function openSheet() {
@@ -412,7 +447,7 @@
     }
     if (isIOS && !standalone) { msg('홈 화면의 매일통독 아이콘으로 앱을 열어야 알림을 켤 수 있어요.', true); return; }
     if (Notification.permission === 'denied') msg('휴대폰 설정에서 알림이 꺼져 있어요. 설정 → 알림 → 매일통독(또는 크롬)에서 허용해 주세요.', true);
-    else msg(load(PKEY) === 'on' ? '매일 ' + hourLabel(myHour()) + '에 알림이 와요.' : '');
+    else msg(load(PKEY) === 'on' ? '매일 ' + timeLabel(myMin()) + '에 알림이 와요.' : '');
   }
   function setPush(turnOn) {
     if (!pushSupported() || (isIOS && !standalone)) return openSheet();
@@ -420,7 +455,7 @@
     loadOS(function (O) {
       if (!O) return msg('알림 서비스에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', true);
       var p = turnOn
-        ? O.User.PushSubscription.optIn().then(function () { return O.User.addTag('hour', String(myHour())); })
+        ? O.User.PushSubscription.optIn().then(function () { return saveTags(O, myMin()); })
         : O.User.PushSubscription.optOut();
       Promise.resolve(p).then(function () {
         if (turnOn && !(O.User.PushSubscription.optedIn || Notification.permission === 'granted')) {
@@ -431,21 +466,25 @@
         }
         store(PKEY, turnOn ? 'on' : null); renderSheet();
         if (turnOn && 'serviceWorker' in navigator) navigator.serviceWorker.register('OneSignalSDKWorker.js', { scope: './' }).catch(function () {});
-        msg(turnOn ? '알림을 켰어요. 매일 ' + hourLabel(myHour()) + '에 알려 드릴게요.' : '알림을 껐어요. 언제든 다시 켤 수 있어요.');
+        msg(turnOn ? '알림을 켰어요. 매일 ' + timeLabel(myMin()) + '에 알려 드릴게요.' : '알림을 껐어요. 언제든 다시 켤 수 있어요.');
       }).catch(function () { msg('잠시 후 다시 눌러 주세요.', true); });
     });
   }
-  function setHour(h) {
-    store(HKEY, String(h)); renderSheet();
-    if (load(PKEY) !== 'on') return msg('알림을 켜면 ' + hourLabel(h) + '에 알려 드릴게요.');
-    msg('저장하는 중…');
+  function setTime() {
+    var m = fromSelects();
+    if (m == null) return msg('시간을 다시 골라 주세요.', true);
+    store(MKEY, String(m)); renderSheet();
+    if (load(PKEY) !== 'on') return msg('알림을 켜면 매일 ' + timeLabel(m) + '에 알려 드릴게요.');
+    msg('저장하는 중…'); $('pushTimeSave').disabled = true;
     loadOS(function (O) {
-      if (!O) return msg('알림 서비스에 연결하지 못했어요. 다시 눌러 주세요.', true);
-      Promise.resolve(O.User.addTag('hour', String(h))).then(function () {
-        msg('저장했어요. 내일부터 매일 ' + hourLabel(h) + '에 알려 드릴게요.');
-      }).catch(function () { msg('잠시 후 다시 눌러 주세요.', true); });
+      if (!O) { $('pushTimeSave').disabled = false; return msg('알림 서비스에 연결하지 못했어요. 다시 눌러 주세요.', true); }
+      saveTags(O, m).then(function () {
+        $('pushTimeSave').disabled = false;
+        msg('저장했어요. 매일 ' + timeLabel(m) + '에 알려 드릴게요.');
+      }).catch(function () { $('pushTimeSave').disabled = false; msg('잠시 후 다시 눌러 주세요.', true); });
     });
   }
+  $('pushTimeSave').onclick = setTime;
   $('sheetClose').onclick = function () { $('sheetBg').hidden = true; };
   $('sheetBg').onclick = function (e) { if (e.target === $('sheetBg')) $('sheetBg').hidden = true; };
   $('pushSw').onclick = function () { setPush(load(PKEY) !== 'on'); };
