@@ -18,6 +18,8 @@
 <script>
   // ───── 설정: 구글 시트 웹앱 주소 (.../exec 로 끝나는 주소) ─────
   window.WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbz6WMuDn_xIXEgOBgmrmsg--VuVhbqFtC6AkaaZfw6rOJj_1y2bYG-zceuAxAaSsEM3Yw/exec';
+  // ───── 알림(OneSignal) App ID — 공개돼도 되는 값 ─────
+  window.ONESIGNAL_APP_ID = 'c86ebd10-0643-4eac-8867-cf5c3ae5ceee';
 </script>
 <style>
   :root { --brown:#8a6d3b; --dark:#5c4520; --cream:#f6f1e7; --line:#e3d7c1; }
@@ -69,6 +71,27 @@
   .note { font-size:15px; color:#7a6c55; line-height:1.55; margin:14px 0 0; }
   .skip { display:block; text-align:center; margin-top:26px; font-size:17px; color:#7a6c55; }
   .done { text-align:center; font-size:18px; line-height:1.6; }
+
+  /* 알림 설정 */
+  #bell { position:fixed; right:14px; bottom:calc(16px + env(safe-area-inset-bottom)); z-index:7; width:52px; height:52px;
+    border-radius:50%; border:0; background:var(--brown); color:#fff; font-size:24px; box-shadow:0 4px 14px rgba(0,0,0,.25); cursor:pointer; }
+  #bell .dot { position:absolute; top:6px; right:7px; width:11px; height:11px; border-radius:50%; background:#e0452b; border:2px solid #fff; }
+  #tip { position:fixed; right:76px; bottom:calc(22px + env(safe-area-inset-bottom)); z-index:7; background:#2b2418; color:#fff;
+    font-size:15px; padding:10px 14px; border-radius:12px; max-width:230px; line-height:1.45; }
+  #sheetBg { position:fixed; inset:0; z-index:8; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; }
+  #sheet { background:var(--cream); width:100%; max-width:520px; border-radius:20px 20px 0 0; padding:22px 20px calc(24px + env(safe-area-inset-bottom)); }
+  #sheet h2 { margin:0 0 4px; font-size:21px; color:var(--dark); }
+  #sheet .sub { margin:0 0 16px; font-size:15px; color:#7a6c55; line-height:1.5; }
+  .row { display:flex; align-items:center; justify-content:space-between; background:#fff; border:1px solid var(--line);
+    border-radius:14px; padding:14px 16px; font-size:18px; margin-bottom:12px; }
+  .sw { position:relative; width:56px; height:32px; border-radius:16px; background:#cfc6b6; border:0; cursor:pointer; transition:background .2s; flex:0 0 auto; }
+  .sw::after { content:''; position:absolute; left:4px; top:4px; width:24px; height:24px; border-radius:50%; background:#fff; transition:left .2s; }
+  .sw.on { background:var(--brown); } .sw.on::after { left:28px; }
+  .hours { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 4px; }
+  .hours button { border:1.5px solid var(--line); background:#fff; color:var(--dark); border-radius:20px; padding:9px 13px; font-size:16px; font-family:inherit; cursor:pointer; }
+  .hours button.sel { background:var(--brown); border-color:var(--brown); color:#fff; font-weight:700; }
+  #pushMsg { font-size:15px; color:#7a6c55; line-height:1.55; margin:10px 0 0; min-height:1em; }
+  #pushMsg.warn { color:#b0472f; }
 </style>
 </head>
 <body>
@@ -156,6 +179,21 @@
 <div id="app" hidden>
   <iframe id="frame" title="오늘의 통독" allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen></iframe>
 </div>
+<button id="bell" hidden aria-label="알림 설정">🔔<span class="dot" id="bellDot" hidden></span></button>
+<div id="tip" hidden>🔔 이 버튼을 눌러 매일 통독 알림을 받아 보세요</div>
+<div id="sheetBg" hidden>
+  <div id="sheet" role="dialog" aria-label="알림 설정">
+    <h2>🔔 통독 알림 설정</h2>
+    <p class="sub">고른 시간에 그날 통독 범위를 알려 드려요.<br>이름이나 전화번호는 알림 서비스에 보내지 않아요.</p>
+    <div class="row"><span>매일 통독 알림</span><button class="sw" id="pushSw" aria-label="알림 켜기/끄기"></button></div>
+    <div id="hourBox">
+      <div style="font-size:16px;color:var(--dark);font-weight:700;margin:4px 0 2px">받을 시간</div>
+      <div class="hours" id="hours"></div>
+    </div>
+    <p id="pushMsg"></p>
+    <button class="btn ghost" id="sheetClose" style="margin-top:14px">닫기</button>
+  </div>
+</div>
 <div id="loading" hidden><img src="icons/icon-192.png" alt=""><div class="spin"></div><p>오늘의 통독을 불러오고 있어요</p></div>
 <div id="offline" hidden>
   <img src="icons/icon-192.png" alt="" style="width:80px;height:80px;border-radius:18px">
@@ -219,7 +257,10 @@
     if (frame.getAttribute('src')) { try { frame.contentWindow.location.replace(src); } catch (e) { frame.src = src; } }
     else frame.src = src;
     var q = current.toString();
-    var url = location.pathname + (q ? '?' + q : '');
+    // 주소창에는 속장·관리자 코드를 남기지 않음 (알림 서비스 등 바깥으로 새지 않게)
+    var vis = new URLSearchParams(current); vis.delete('leader'); vis.delete('admin');
+    var vq = vis.toString();
+    var url = location.pathname + (vq ? '?' + vq : '');
     if (push) history.pushState({ q: q }, '', url); else history.replaceState({ q: q }, '', url);
     loadedDay = kstDay();
   }
@@ -227,6 +268,7 @@
   window.openApp = function () {
     $('install').hidden = true; $('app').hidden = false;
     navigate(current || startParams(), false);
+    pushInit();
   };
 
   frame.addEventListener('load', hideLoading);
@@ -317,8 +359,111 @@
   });
   $('skipLink').addEventListener('click', function (e) { e.preventDefault(); window.openApp(); });
 
+  // ── 알림 설정 (OneSignal) ──
+  // 개인정보: OneSignal 프로그램은 설치된 앱에서 ① 알림 설정을 열 때 ② 알림을 켠 휴대폰이 사흘에 한 번 연결을 확인할 때만 불러와요.
+  var PKEY = 'tongdok_push', HKEY = 'tongdok_push_hour', LKEY = 'tongdok_push_seen', OS = null, osWait = [];
+  var HOURS = [5, 6, 7, 8, 9, 10, 12, 13, 18, 19, 20, 21, 22];
+  function hourLabel(h) { return h < 6 ? '새벽 ' + h + '시' : h < 12 ? '오전 ' + h + '시' : h === 12 ? '낮 12시' : h < 18 ? '오후 ' + (h - 12) + '시' : h < 20 ? '저녁 ' + (h - 12) + '시' : '밤 ' + (h - 12) + '시'; }
+  function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function myHour() { var h = parseInt(load(HKEY), 10); return HOURS.indexOf(h) >= 0 ? h : 7; }
+  function loadOS(cb) {
+    if (OS) return cb(OS);
+    osWait.push(cb);
+    if (osWait.length > 1) return;
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    var s = document.createElement('script');
+    s.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js'; s.defer = true;
+    s.onerror = function () { var w = osWait; osWait = []; w.forEach(function (f) { f(null); }); };
+    document.head.appendChild(s);
+    window.OneSignalDeferred.push(function (O) {
+      return O.init({ appId: window.ONESIGNAL_APP_ID }).then(function () {
+        OS = O; store(LKEY, String(Date.now()));
+        var w = osWait; osWait = []; w.forEach(function (f) { f(O); });
+      }).catch(function () { var w = osWait; osWait = []; w.forEach(function (f) { f(null); }); });
+    });
+  }
+  function pushInit() {
+    if (!standalone && !isAndroid) return;               // 아이폰은 홈 화면 앱에서만 알림 가능
+    $('bell').hidden = false;
+    var on = load(PKEY) === 'on';
+    $('bellDot').hidden = on;
+    if (!on && !load('tongdok_push_tip')) {               // 처음 한 번만 안내 말풍선
+      setTimeout(function () { $('tip').hidden = false; }, 2500);
+      setTimeout(function () { $('tip').hidden = true; }, 11000);
+      store('tongdok_push_tip', '1');
+    }
+    // 알림을 켠 휴대폰은 사흘에 한 번 OneSignal 연결 상태를 확인(구독 유지)
+    if (on && Date.now() - Number(load(LKEY) || 0) > 3 * 86400e3) setTimeout(function () { loadOS(function () {}); }, 4000);
+  }
+  function msg(t, warn) { var m = $('pushMsg'); m.textContent = t || ''; m.className = warn ? 'warn' : ''; }
+  function renderSheet() {
+    var on = load(PKEY) === 'on', h = myHour();
+    $('pushSw').className = 'sw' + (on ? ' on' : '');
+    $('hourBox').style.opacity = on ? '1' : '.45';
+    var box = $('hours'); box.innerHTML = '';
+    HOURS.forEach(function (x) {
+      var b = document.createElement('button'); b.textContent = hourLabel(x);
+      if (x === h) b.className = 'sel';
+      b.onclick = function () { setHour(x); };
+      box.appendChild(b);
+    });
+    $('bellDot').hidden = on;
+  }
+  function openSheet() {
+    $('tip').hidden = true; $('sheetBg').hidden = false; renderSheet();
+    if (!pushSupported()) {
+      msg(isIOS ? '아이폰은 iOS 16.4 이상에서, 홈 화면의 매일통독 아이콘으로 연 앱에서만 알림을 받을 수 있어요.'
+                : '이 휴대폰(인터넷 앱)에서는 알림을 지원하지 않아요. 크롬이나 삼성 인터넷으로 설치해 주세요.', true);
+      return;
+    }
+    if (isIOS && !standalone) { msg('홈 화면의 매일통독 아이콘으로 앱을 열어야 알림을 켤 수 있어요.', true); return; }
+    if (Notification.permission === 'denied') msg('휴대폰 설정에서 알림이 꺼져 있어요. 설정 → 알림 → 매일통독(또는 크롬)에서 허용해 주세요.', true);
+    else msg(load(PKEY) === 'on' ? '매일 ' + hourLabel(myHour()) + '에 알림이 와요.' : '');
+  }
+  function setPush(turnOn) {
+    if (!pushSupported() || (isIOS && !standalone)) return openSheet();
+    msg('잠시만 기다려 주세요…');
+    loadOS(function (O) {
+      if (!O) return msg('알림 서비스에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', true);
+      var p = turnOn
+        ? O.User.PushSubscription.optIn().then(function () { return O.User.addTag('hour', String(myHour())); })
+        : O.User.PushSubscription.optOut();
+      Promise.resolve(p).then(function () {
+        if (turnOn && !(O.User.PushSubscription.optedIn || Notification.permission === 'granted')) {
+          store(PKEY, null); renderSheet();
+          return msg(Notification.permission === 'denied'
+            ? '알림이 허용되지 않았어요. 휴대폰 설정 → 알림 → 매일통독(또는 크롬)에서 허용한 뒤 다시 켜 주세요.'
+            : '알림 허용 창에서 ‘허용’을 눌러야 알림을 받을 수 있어요.', true);
+        }
+        store(PKEY, turnOn ? 'on' : null); renderSheet();
+        if (turnOn && 'serviceWorker' in navigator) navigator.serviceWorker.register('OneSignalSDKWorker.js', { scope: './' }).catch(function () {});
+        msg(turnOn ? '알림을 켰어요. 매일 ' + hourLabel(myHour()) + '에 알려 드릴게요.' : '알림을 껐어요. 언제든 다시 켤 수 있어요.');
+      }).catch(function () { msg('잠시 후 다시 눌러 주세요.', true); });
+    });
+  }
+  function setHour(h) {
+    store(HKEY, String(h)); renderSheet();
+    if (load(PKEY) !== 'on') return msg('알림을 켜면 ' + hourLabel(h) + '에 알려 드릴게요.');
+    msg('저장하는 중…');
+    loadOS(function (O) {
+      if (!O) return msg('알림 서비스에 연결하지 못했어요. 다시 눌러 주세요.', true);
+      Promise.resolve(O.User.addTag('hour', String(h))).then(function () {
+        msg('저장했어요. 내일부터 매일 ' + hourLabel(h) + '에 알려 드릴게요.');
+      }).catch(function () { msg('잠시 후 다시 눌러 주세요.', true); });
+    });
+  }
+  $('bell').onclick = openSheet;
+  $('tip').onclick = openSheet;
+  $('sheetClose').onclick = function () { $('sheetBg').hidden = true; };
+  $('sheetBg').onclick = function (e) { if (e.target === $('sheetBg')) $('sheetBg').hidden = true; };
+  $('pushSw').onclick = function () { setPush(load(PKEY) !== 'on'); };
+
   // ── 시작 ──
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  // 서비스 워커: 알림을 켠 휴대폰만 알림용(OneSignalSDKWorker.js), 아니면 첫 화면 저장용(sw.js)
+  // → 알림을 켜기 전에는 OneSignal 쪽 파일을 전혀 불러오지 않아요.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register(load(PKEY) === 'on' ? 'OneSignalSDKWorker.js' : 'sw.js', { scope: './' }).catch(function () {});
+  }
   if (standalone || here.get('open') === '1') window.openApp(); else guide();
 })();
 </script>

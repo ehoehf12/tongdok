@@ -1,6 +1,6 @@
 // 평촌감리교회 매일통독 — 앱 껍데기용 서비스 워커
 // 껍데기 파일(첫 화면, 아이콘)만 저장해 두고, 통독 내용은 항상 구글 시트에서 새로 받아옵니다.
-const CACHE = 'tongdok-shell-v2';
+const CACHE = 'tongdok-shell-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
@@ -10,7 +10,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k.indexOf('tongdok-shell-') === 0 && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
