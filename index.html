@@ -474,12 +474,12 @@
   function setTime() {
     var m = fromSelects();
     if (m == null) return msg('시간을 다시 골라 주세요.', true);
-    store(MKEY, String(m)); renderSheet();
-    if (load(PKEY) !== 'on') return msg('알림을 켜면 매일 ' + timeLabel(m) + '에 알려 드릴게요.');
+    if (load(PKEY) !== 'on') { store(MKEY, String(m)); renderSheet(); return msg('알림을 켜면 매일 ' + timeLabel(m) + '에 알려 드릴게요.'); }
     msg('저장하는 중…'); $('pushTimeSave').disabled = true;
     loadOS(function (O) {
       if (!O) { $('pushTimeSave').disabled = false; return msg('알림 서비스에 연결하지 못했어요. 다시 눌러 주세요.', true); }
       saveTags(O, m).then(function () {
+        store(MKEY, String(m)); renderSheet();   // 알림 서비스에 저장된 뒤 → 통독 화면이 서버에 시각을 알려 바로 예약
         $('pushTimeSave').disabled = false;
         msg('저장했어요. 매일 ' + timeLabel(m) + '에 알려 드릴게요.');
       }).catch(function () { $('pushTimeSave').disabled = false; msg('잠시 후 다시 눌러 주세요.', true); });
