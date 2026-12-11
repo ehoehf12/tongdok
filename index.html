@@ -31,8 +31,10 @@
   [hidden] { display:none !important; }
 
   /* 앱 화면 */
-  #app { position:fixed; inset:0; background:#fff; }
-  #frame { width:100%; height:100%; border:0; display:block; background:#fff; }
+  /* 아이폰 위 상태바·아래 홈 막대 영역은 비워 두고(버튼이 가려지지 않게) 앱 색으로 채움 */
+  #app { position:fixed; inset:0; box-sizing:border-box; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    background:linear-gradient(#f6f2ea 50%, #fff 50%); }
+  #frame { width:100%; height:100%; border:0; display:block; background:#f6f2ea; }
   #loading { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:18px; background:var(--cream); z-index:5; transition:opacity .3s; }
   #loading img { width:96px; height:96px; border-radius:22px; box-shadow:0 6px 18px rgba(92,69,32,.25); }
@@ -89,13 +91,6 @@
   .thint { font-size:14px; color:#7a6c55; margin:2px 0 0; }
   #pushMsg { font-size:15px; color:#7a6c55; line-height:1.55; margin:10px 0 0; min-height:1em; }
   #pushMsg.warn { color:#b0472f; }
-  /* 알림 연결이 끊겼을 때 아래쪽에 뜨는 안내 */
-  #relinkBar { position:fixed; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom)); z-index:7; max-width:520px; margin:0 auto;
-    display:flex; align-items:center; gap:10px; background:var(--dark); color:#fff; border-radius:16px; padding:12px 8px 12px 16px;
-    font-size:16px; line-height:1.4; box-shadow:0 6px 20px rgba(40,25,5,.28); }
-  #relinkBar span { flex:1; }
-  #relinkGo { border:0; border-radius:11px; background:#fff; color:var(--dark); font:inherit; font-weight:700; padding:10px 14px; white-space:nowrap; }
-  #relinkX { border:0; background:none; color:#fff; font-size:24px; line-height:1; padding:6px 10px; }
 </style>
 </head>
 <body>
@@ -198,12 +193,10 @@
       <button class="btn" id="pushTimeSave" style="margin-top:8px">이 시간으로 저장</button>
       <p class="thint">고른 뒤 ‘이 시간으로 저장’을 눌러 주세요.</p>
     </div>
-    <button class="btn ghost" id="pushRelink" style="margin-top:12px" hidden>🔔 알림 다시 연결하기</button>
     <p id="pushMsg"></p>
     <button class="btn ghost" id="sheetClose" style="margin-top:14px">닫기</button>
   </div>
 </div>
-<div id="relinkBar" role="status" hidden><span>🔔 알림 연결이 끊겼어요</span><button id="relinkGo">다시 연결</button><button id="relinkX" aria-label="닫기">×</button></div>
 <div id="loading" hidden><img src="icons/icon-192.png" alt=""><div class="spin"></div><p>오늘의 통독을 불러오고 있어요</p></div>
 <div id="offline" hidden>
   <img src="icons/icon-192.png" alt="" style="width:80px;height:80px;border-radius:18px">
@@ -367,16 +360,12 @@
   window.addEventListener('appinstalled', function () {
     $('g-android-btn').hidden = true; $('g-android-chrome').hidden = true; $('g-samsung').hidden = true;
     $('g-done').hidden = false;
-    if (load(PKEY) === 'on') store(RKEY, '1');   // 다시 설치한 휴대폰: 앱을 열면 알림을 새로 연결
   });
   $('skipLink').addEventListener('click', function (e) { e.preventDefault(); window.openApp(); });
 
   // ── 알림 설정 (OneSignal) ──
-  // 개인정보: OneSignal 프로그램은 설치된 앱에서 ① 알림을 켜거나 시간을 바꿀 때 ② 알림을 켠 휴대폰이 연결을 확인할 때(사흘에 한 번, 또는 끊긴 것 같을 때)만 불러와요.
+  // 개인정보: OneSignal 프로그램은 설치된 앱에서 ① 알림 설정을 열 때 ② 알림을 켠 휴대폰이 사흘에 한 번 연결을 확인할 때만 불러와요.
   var PKEY = 'tongdok_push', HKEY = 'tongdok_push_hour', MKEY = 'tongdok_push_min', TKEY = 'tongdok_push_mtag', LKEY = 'tongdok_push_seen', OS = null, osWait = [];
-  var EKEY = 'tongdok_push_ep', RKEY = 'tongdok_push_relink';   // 마지막으로 확인한 연결 / 다시 설치됨 표시 (휴대폰에만 저장)
-  var lost = false;   // 켜져 있다고 기억하지만 실제로는 끊긴 상태
-  function isOn() { return load(PKEY) === 'on' && !lost; }
   var STEP = 10, DEF_MIN = 7 * 60;   // 10분 단위, 기본 오전 7시 (웹앱 코드와 같아야 함)
   // m = 자정부터 몇 분 (6시 40분 → 400)
   function timeLabel(m) {
@@ -431,80 +420,22 @@
   // 통독 화면(웹앱)에 알림 상태를 알려 줌 → 이름 줄 '🔔 알림'과 안내 카드
   //   on: 켜짐 / off: 꺼짐(안내 카드 보임) / guide: 지금 휴대폰에서는 켤 수 없음(링크만, 누르면 안내)
   function pushState() {
-    if (isOn()) return 'on';
+    if (load(PKEY) === 'on') return 'on';
     if (!pushSupported() || (isIOS && !standalone) || (!standalone && !isAndroid)) return 'guide';
     return 'off';
   }
   function postPush() { if (innerWin) { try { innerWin.postMessage({ tongdokPush: pushState(), m: myMin() }, '*'); } catch (e) {} } }
   function pushInit() {
     var on = load(PKEY) === 'on';
-    if (on) setTimeout(checkLink, 2500);
     // 알림을 켠 휴대폰은 사흘에 한 번 OneSignal 연결 상태를 확인(구독 유지)
     var needTag = on && load(TKEY) !== String(myMin());   // 예전 방식으로 켠 휴대폰은 새 방식 태그로 한 번 바꿔 줌
     if (on && (needTag || Date.now() - Number(load(LKEY) || 0) > 3 * 86400e3)) setTimeout(function () {
       loadOS(function (O) { if (O && needTag) saveTags(O, myMin()).catch(function () {}); });
     }, 4000);
   }
-  // 이 휴대폰에 실제로 있는 알림 연결 (없으면 null, 확인하지 못했으면 undefined)
-  function realSub() {
-    var dir = new URL('./', location.href).href;
-    var look = navigator.serviceWorker.getRegistrations().then(function (rs) {
-      return Promise.all(rs.filter(function (r) { return r.pushManager && r.scope.indexOf(dir) === 0; }).map(function (r) { return r.pushManager.getSubscription(); }));
-    }).then(function (subs) { var s = subs.filter(Boolean)[0]; return s ? s.endpoint : null; });
-    return Promise.race([look, new Promise(function (ok) { setTimeout(ok, 8000); })]).catch(function () {});
-  }
-  function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
-  // 알림 서비스까지 실제로 연결됐는지 최대 10초 확인
-  function waitLinked(O) {
-    var until = Date.now() + 10000, PS = O.User.PushSubscription;
-    function look() {
-      if (Notification.permission === 'granted' && PS.optedIn && PS.id && PS.token) return true;
-      if (Date.now() > until) return realSub().then(function (ep) { return !!(Notification.permission === 'granted' && PS.optedIn && ep); });
-      return wait(300).then(look);
-    }
-    return Promise.resolve().then(look);
-  }
-  // 연결됨으로 기록
-  function linked() {
-    lost = false; store(PKEY, 'on'); store(RKEY, null); $('relinkBar').hidden = true;
-    navigator.serviceWorker.register('OneSignalSDKWorker.js', { scope: './' }).catch(function () {});
-    return realSub().then(function (ep) { if (ep) store(EKEY, ep); });
-  }
-  // 알림 연결하기. fresh면 먼저 끊고 새로 연결 → true(됨) / false(안 됨) / null(인터넷 문제)
-  function connect(fresh) {
-    return new Promise(function (done) {
-      loadOS(function (O) {
-        if (!O) return done(null);
-        var PS = O.User.PushSubscription;
-        Promise.resolve(fresh ? PS.optOut() : null).catch(function () {})
-          .then(function () { return PS.optIn(); })
-          .then(function () { return waitLinked(O); })
-          .then(function (ok) { return ok ? saveTags(O, myMin()).then(linked).then(function () { return true; }) : false; })
-          .then(done, function () { done(false); });
-      });
-    });
-  }
-  function setLost() { lost = true; $('relinkBar').hidden = $('app').hidden; renderSheet(); }
-  // 알림을 켠 휴대폰이 앱을 열 때: 다시 설치했거나 연결이 끊겼으면 새로 연결, 안 되면 안내
-  function checkLink() {
-    if (load(PKEY) !== 'on' || !pushSupported()) return;
-    if (Notification.permission !== 'granted') return setLost();
-    realSub().then(function (ep) {
-      if (ep === undefined) return;
-      var again = load(RKEY) === '1';
-      if (ep && !again && ep === load(EKEY)) return;   // 정상
-      loadOS(function (O) {
-        if (!O) return;
-        (ep && !again ? waitLinked(O) : Promise.resolve(false)).then(function (ok) {
-          return ok ? linked() : connect(true).then(function (r) { if (load(PKEY) === 'on') { if (r === false) setLost(); else if (r) renderSheet(); } });
-        }).catch(function () {});
-      });
-    });
-  }
   function msg(t, warn) { var m = $('pushMsg'); m.textContent = t || ''; m.className = warn ? 'warn' : ''; }
   function renderSheet() {
-    var on = isOn();
-    $('pushRelink').hidden = load(PKEY) !== 'on';
+    var on = load(PKEY) === 'on';
     $('pushSw').className = 'sw' + (on ? ' on' : '');
     $('hourBox').style.opacity = on ? '1' : '.45';
     toSelects(myMin());
@@ -521,40 +452,31 @@
     if (Notification.permission === 'denied') msg('휴대폰 설정에서 알림이 꺼져 있어요. 설정 → 알림 → 매일통독(또는 크롬)에서 허용해 주세요.', true);
     else msg('');   // 평소엔 비워 두고, 저장했을 때·문제가 있을 때만 안내
   }
-  var DENIED = '휴대폰에서 알림이 막혀 있어요. 휴대폰 설정 → 애플리케이션 → 매일통독(또는 크롬) → 알림에서 허용한 뒤 다시 눌러 주세요.';
   function setPush(turnOn) {
     if (!pushSupported() || (isIOS && !standalone)) return openSheet();
     msg('잠시만 기다려 주세요…');
-    if (!turnOn) return loadOS(function (O) {
+    loadOS(function (O) {
       if (!O) return msg('알림 서비스에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', true);
-      Promise.resolve(O.User.PushSubscription.optOut()).then(function () {
-        lost = false; store(PKEY, null); store(EKEY, null); store(RKEY, null); $('relinkBar').hidden = true; renderSheet();
-        msg('알림을 껐어요. 언제든 다시 켤 수 있어요.');
+      var p = turnOn
+        ? O.User.PushSubscription.optIn().then(function () { return saveTags(O, myMin()); })
+        : O.User.PushSubscription.optOut();
+      Promise.resolve(p).then(function () {
+        if (turnOn && !(O.User.PushSubscription.optedIn || Notification.permission === 'granted')) {
+          store(PKEY, null); renderSheet();
+          return msg(Notification.permission === 'denied'
+            ? '알림이 허용되지 않았어요. 휴대폰 설정 → 알림 → 매일통독(또는 크롬)에서 허용한 뒤 다시 켜 주세요.'
+            : '알림 허용 창에서 ‘허용’을 눌러야 알림을 받을 수 있어요.', true);
+        }
+        store(PKEY, turnOn ? 'on' : null); renderSheet();
+        if (turnOn && 'serviceWorker' in navigator) navigator.serviceWorker.register('OneSignalSDKWorker.js', { scope: './' }).catch(function () {});
+        msg(turnOn ? '알림을 켰어요. 매일 ' + timeLabel(myMin()) + '에 알려 드릴게요.' : '알림을 껐어요. 언제든 다시 켤 수 있어요.');
       }).catch(function () { msg('잠시 후 다시 눌러 주세요.', true); });
-    });
-    var was = load(PKEY) === 'on';
-    if (Notification.permission === 'denied') { renderSheet(); return msg(DENIED, true); }
-    $('pushSw').disabled = $('pushRelink').disabled = $('relinkGo').disabled = true;
-    // 아직 묻지 않은 휴대폰은 누른 즉시 허용 창부터 (아이폰은 누른 순간에만 물어볼 수 있음)
-    Promise.resolve(Notification.permission === 'default' ? Notification.requestPermission() : null).catch(function () {}).then(function () {
-      if (was && Notification.permission !== 'granted') setLost();
-      if (Notification.permission === 'denied') return msg(DENIED, true);
-      if (Notification.permission !== 'granted') return msg('알림 허용 창에서 ‘허용’을 눌러야 알림을 받을 수 있어요.', true);
-      return connect(was).then(function (ok) {
-        if (was && ok === false) setLost();
-        if (ok) return msg((was ? '알림을 다시 연결했어요. 매일 ' : '알림을 켰어요. 매일 ') + timeLabel(myMin()) + '에 알려 드릴게요.');
-        msg(ok === null ? '알림 서비스에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'
-                        : '알림 연결을 확인하지 못했어요. 잠시 후 다시 눌러 주세요.', true);
-      });
-    }).then(function () {
-      $('pushSw').disabled = $('pushRelink').disabled = $('relinkGo').disabled = false;
-      renderSheet();
     });
   }
   function setTime() {
     var m = fromSelects();
     if (m == null) return msg('시간을 다시 골라 주세요.', true);
-    if (!isOn()) { store(MKEY, String(m)); renderSheet(); return msg('알림을 켜면 매일 ' + timeLabel(m) + '에 알려 드릴게요.'); }
+    if (load(PKEY) !== 'on') { store(MKEY, String(m)); renderSheet(); return msg('알림을 켜면 매일 ' + timeLabel(m) + '에 알려 드릴게요.'); }
     msg('저장하는 중…'); $('pushTimeSave').disabled = true;
     loadOS(function (O) {
       if (!O) { $('pushTimeSave').disabled = false; return msg('알림 서비스에 연결하지 못했어요. 다시 눌러 주세요.', true); }
@@ -568,10 +490,7 @@
   $('pushTimeSave').onclick = setTime;
   $('sheetClose').onclick = function () { $('sheetBg').hidden = true; };
   $('sheetBg').onclick = function (e) { if (e.target === $('sheetBg')) $('sheetBg').hidden = true; };
-  $('pushSw').onclick = function () { setPush(!isOn()); };
-  $('pushRelink').onclick = function () { setPush(true); };
-  $('relinkGo').onclick = function () { openSheet(); setPush(true); };
-  $('relinkX').onclick = function () { $('relinkBar').hidden = true; };   // 이번에만 닫기 (다음에 열면 다시 안내)
+  $('pushSw').onclick = function () { setPush(load(PKEY) !== 'on'); };
 
   // ── 시작 ──
   // 서비스 워커: 알림을 켠 휴대폰만 알림용(OneSignalSDKWorker.js), 아니면 첫 화면 저장용(sw.js)
