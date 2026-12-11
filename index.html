@@ -8,6 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="googlebot" content="noindex, nofollow">
 <meta name="theme-color" content="#8a6d3b">
+<link rel="stylesheet" href="./fonts/pretendardvariable-dynamic-subset.css">
 <link rel="manifest" href="manifest.webmanifest" id="manifestLink">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
@@ -26,7 +27,7 @@
   :root { --brown:#8a6d3b; --dark:#5c4520; --cream:#f6f1e7; --line:#e3d7c1; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--cream); color:#2b2418;
-    font-family:-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    font-family:"Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
     -webkit-text-size-adjust:100%; }
   [hidden] { display:none !important; }
 
@@ -274,6 +275,14 @@
     pushInit();
   };
 
+  // 어두운 화면: 앱 위·아래 여백과 상태바 색도 맞춤
+  function applyTheme(dark) {
+    $('app').style.background = dark ? 'linear-gradient(#16130f 50%, #1a1713 50%)' : '';
+    frame.style.background = dark ? '#16130f' : '';
+    var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', dark ? '#16130f' : '#8a6d3b');
+  }
+  try { if (localStorage.getItem('tongdok_shell_dark') === '1') applyTheme(true); } catch (e) {}
+
   frame.addEventListener('load', hideLoading);
   setTimeout(hideLoading, 15000);   // 혹시 느려도 15초 뒤엔 화면 보여주기
 
@@ -281,6 +290,7 @@
     var d = ev.data || {};
     if (d.tongdokReady) { hideLoading(); innerWin = ev.source; postPush(); return; }
     if (d.tongdokOpenPush) { openSheet(); return; }
+    if (d.tongdokTheme) { applyTheme(d.tongdokTheme === 'dark'); try { localStorage.setItem('tongdok_shell_dark', d.tongdokTheme === 'dark' ? '1' : ''); } catch (e) {} return; }
     if (typeof d.tongdokNav !== 'string') return;
     var u; try { u = new URL(d.tongdokNav); } catch (e) { return; }
     var p = new URLSearchParams();
