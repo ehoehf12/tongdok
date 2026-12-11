@@ -252,6 +252,7 @@
   function hideLoading() { var l = $('loading'); l.style.opacity = '0'; setTimeout(function () { l.hidden = true; }, 300); }
 
   function navigate(p, push) {
+    holding = false;
     current = new URLSearchParams(p);
     if (!navigator.onLine) { $('offline').hidden = false; return; }
     $('offline').hidden = true;
@@ -283,12 +284,14 @@
   }
   try { if (localStorage.getItem('tongdok_shell_dark') === '1') applyTheme(true); } catch (e) {}
 
-  frame.addEventListener('load', hideLoading);
+  var holding = false;   // 웹앱이 '오늘 화면 그리는 중'이라고 알려 오면 로딩 화면을 그대로 둠
+  frame.addEventListener('load', function () { setTimeout(function () { if (!holding) hideLoading(); }, 600); });
   setTimeout(hideLoading, 15000);   // 혹시 느려도 15초 뒤엔 화면 보여주기
 
   window.addEventListener('message', function (ev) {
     var d = ev.data || {};
-    if (d.tongdokReady) { hideLoading(); innerWin = ev.source; postPush(); return; }
+    if (d.tongdokReady) { innerWin = ev.source; postPush(); holding = !!d.hold; if (!holding) hideLoading(); else setTimeout(function () { if (holding) { holding = false; hideLoading(); } }, 12000); return; }
+    if (d.tongdokShown) { holding = false; hideLoading(); return; }
     if (d.tongdokOpenPush) { openSheet(); return; }
     if (d.tongdokTheme) { applyTheme(d.tongdokTheme === 'dark'); try { localStorage.setItem('tongdok_shell_dark', d.tongdokTheme === 'dark' ? '1' : ''); } catch (e) {} return; }
     if (typeof d.tongdokNav !== 'string') return;
